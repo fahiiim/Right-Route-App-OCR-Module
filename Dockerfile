@@ -19,7 +19,11 @@ RUN pip install --upgrade pip \
     && pip install -r requirements.txt
 
 COPY . .
-RUN mkdir -p uploads
+RUN useradd --system --uid 10001 --create-home appuser \
+    && mkdir -p /app/uploads \
+    && chown appuser:appuser /app/uploads
+
+USER 10001:10001
 
 EXPOSE 8001
 

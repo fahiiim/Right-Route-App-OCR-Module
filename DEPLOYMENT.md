@@ -1,11 +1,10 @@
 # EC2 Deployment and CI/CD Guide
 
-This project now includes CI/CD automation that deploys to EC2 whenever code is pushed to the main branch.
+The CI/CD workflow deploys to EC2 only after its security gate, tests, image scan, and artifact verification succeed.
 
 ## 1. Important Security Action
 
-Your local environment file currently contains real cloud and API credentials.
-Rotate these credentials before production rollout:
+Do not commit credentials or keep them in repository files. Rotate any credentials that were committed or exposed:
 
 - AWS_ACCESS_KEY and AWS_SECRET_ACCESS_KEY
 - OPENAI_API_KEY
@@ -54,32 +53,46 @@ In GitHub repo settings, add these secrets:
 - AWS_S3_BUCKET
 - PORT (defaults to 8001)
 
-## 4. CI/CD Flow
+## 4. Production Security Gate
 
-Workflow file: .github/workflows/ci-cd-ec2.yml
+The workflow runs the following checks before it builds or deploys:
 
-On every push to main:
+- Gitleaks scans Git history for exposed credentials.
+- Bandit scans Python code for high-severity issues.
+- pip-audit and Trivy check Python dependencies for known vulnerabilities.
+- Trivy scans source and configuration for secrets and misconfiguration.
+- ClamAV scans repository files for known malware signatures.
+- Trivy scans the built production image for high and critical vulnerabilities and secrets.
 
-1. Install Python dependencies
-2. Run syntax validation
-3. Build Docker image on GitHub runner
-4. Export image as artifact (.tar.gz)
-4. SSH into EC2 and prepare deploy directory
-5. Copy deployment compose file and image artifact to EC2 over SCP
-6. Load image and restart Docker Compose service (no docker build on EC2)
-7. Run health check on API root endpoint
+Any failed check stops the build and deployment. The image is built once, scanned, checksummed, and verified on EC2. EC2 refuses an unknown or mismatched image architecture instead of rebuilding an unscanned image. The container runs as a non-root user, and the server `.env` file is written with owner-only permissions.
+
+The workflow cannot protect itself from being removed in a direct push. In GitHub branch rules for `main`, require pull requests and the `Pre-deployment security gate` and `CI checks and image package` status checks. Disable force pushes and rule bypass so changes to the deployment workflow cannot skip the gate.
+
+## 5. CI/CD Flow
+
+Workflow file: `.github/workflows/ci-cd-ec2.yml`
+
+Pull requests to `main` run the security gate and CI checks. A push to `main` deploys only after all checks pass:
+
+1. Run the production security gate.
+2. Install Python dependencies and run syntax, unit, and regression checks.
+3. Build and scan the Docker image on the GitHub runner.
+4. Export the image with a SHA-256 checksum.
+5. Transfer the compose file and scanned image to EC2 over SCP.
+6. Verify the checksum, load the image, and restart Docker Compose.
+7. Run a health check on the API root endpoint.
 
 This means EC2 does not need direct git access to your private repository.
 It also avoids out-of-memory failures from building large Docker images on small EC2 instances.
 
-## 5. Verify Deployment
+## 6. Verify Deployment
 
 After a successful workflow run:
 
 - API root: http://<EC2_HOST>:8001/
 - Swagger docs: http://<EC2_HOST>:8001/docs
 
-## 6. Troubleshooting
+## 7. Troubleshooting
 
 If deployment fails:
 
