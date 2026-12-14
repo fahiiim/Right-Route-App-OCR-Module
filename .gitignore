@@ -1,5 +1,7 @@
-# Environment variables
-.env.*.local
+# Environment files and secrets
+.env
+.env.*
+!.env.example
 
 # Python
 __pycache__/
@@ -33,6 +35,7 @@ env/
 .venv
 
 # IDE
+.vscode/
 .idea/
 *.swp
 *.swo
